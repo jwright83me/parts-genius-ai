@@ -888,6 +888,7 @@ async function endVoiceSession() {
   }
 }
 function stopVoice() {
+  try { window.NovaAvatarLab?.reset(); } catch {} // Optional experimental renderer.
   if (voiceChannel) voiceChannel.close();
   if (voiceConnection) voiceConnection.close();
   if (voiceStream) {
@@ -903,6 +904,7 @@ function stopVoice() {
   voiceAudio = null;
 }
 async function startVoice(onDisconnect) {
+  try { window.NovaAvatarLab?.prepare(); } catch {} // Unlocked by existing Talk gesture.
   voiceConnection = new RTCPeerConnection();
   const connection = voiceConnection;
   let voiceReady = false;
@@ -926,6 +928,7 @@ voiceAudio.muted = false;
 voiceAudio.volume = 1;
   voiceConnection.ontrack = (event) => {
   voiceAudio.srcObject = event.streams[0];
+  try { window.NovaAvatarLab?.attach(event.streams[0]); } catch {}
   voiceAudio.play().catch(err => {
     alert('Nova audio error: ' + err.message);
   });
@@ -940,6 +943,7 @@ voiceAudio.volume = 1;
   const channel = voiceChannel;
   channel.onmessage = (event) => {
   const data = JSON.parse(event.data);
+  try { window.NovaAvatarLab?.event(data.type); } catch {}
   
 
 if (data.type === 'response.audio.delta' ||
@@ -6085,3 +6089,10 @@ document.querySelector('#nova-trial-voice-limit button[autofocus]').addEventList
 })();
 </script>
 <script src="/guest-preview.js"></script>
+<script>
+// Opt-in test branch only. No avatar code or stylesheet is loaded on normal page visits.
+if (new URLSearchParams(location.search).get('avatarLab') === '1') {
+  const styles = document.createElement('link'); styles.rel = 'stylesheet'; styles.href = '/static/nova-avatar-lab.css'; document.head.appendChild(styles);
+  const lab = document.createElement('script'); lab.src = '/static/nova-avatar-lab.js'; document.body.appendChild(lab);
+}
+</script>
