@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nova | Private Avatar Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071323;color:#f1f7ff;font:16px system-ui,sans-serif}main{max-width:850px;margin:auto;padding:28px 18px}header{display:flex;align-items:center;justify-content:space-between;gap:10px}h1{font-size:26px;margin:0}small,p{color:#a6bdd5}small{font-size:13px}.tag{color:#79d9ff;border:1px solid #2b7696;border-radius:20px;padding:6px 12px;font:12px system-ui}.stage{margin:22px auto 14px;position:relative;background:#101e31;max-width:450px;aspect-ratio:2/3;border:1px solid #31799a;border-radius:22px;overflow:hidden;box-shadow:0 0 36px #1bbbe526}.stage img,.stage video{position:absolute;width:100%;height:100%;object-fit:contain}.stage video{display:none}.stage.live video{display:block}.stage.live img{visibility:hidden}.status{padding:12px;border-radius:12px;background:#10253b;color:#c0eaff;text-align:center;min-height:47px}.controls{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0;justify-content:center}button,input{font:inherit;border-radius:12px;padding:12px 16px}button{border:1px solid #4384a2;background:#15344a;color:white;font-weight:700;cursor:pointer}button.primary{background:#29b9e6;color:#071323;border-color:#29b9e6}button:disabled{opacity:.45;cursor:not-allowed}input{border:1px solid #36536d;color:white;background:#101e31;width:100%}label{display:block;max-width:450px;margin:auto}p{line-height:1.5;font-size:14px}
+</style>
+<main><header><div><small>PARTS GENIUS AI</small><h1>Nova Avatar Lab</h1></div><span class="tag">PRIVATE TEST</span></header>
+<div class="stage" id="stage"><img src="/portrait" alt="Nova's existing portrait"><video id="video" playsinline autoplay></video></div>
+<div class="status" id="status" role="status">Ready to test. No paid session running.</div>
+<label>Lab password<input type="password" id="password" autocomplete="off"></label>
+<div class="controls"><button id="start" class="primary">Start video test</button><button id="talk" disabled>Start talking</button><button id="stop" disabled>End call</button></div>
+<p>90-second private test. Use headphones and tap Start talking, then Finish talking. Your microphone is sent to OpenAI and Nova's response audio to LemonSlice for animation. No camera is used. Do not share private vehicle or personal information. This lab is not connected to customer data, Stripe, or My Garage.</p></main>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let socket, room, context, mic, node, source, trackElements=[], recording=false, active=false, timer, generation=0;
+function setStatus(t){$('status').textContent=t}
+function send(data){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(data))}
+async function cleanup(message='Call ended.'){
+  generation++; active=false; recording=false; clearTimeout(timer);
+  if(socket){send({type:'stop'});socket.close();socket=null}
+  if(room){room.disconnect();room=null}
+  mic?.getTracks().forEach(t=>t.stop());mic=null;
+  if(context){await context.close().catch(()=>{});context=null}
+  node=null;source=null;trackElements.forEach(e=>e.remove());trackElements=[];
+  $('video').srcObject=null;$('stage').classList.remove('live');
+  $('start').disabled=false;$('talk').disabled=true;$('talk').textContent='Start talking';$('stop').disabled=true;
+  setStatus(message);
+}
+$('start').onclick=async()=>{
+  if(active)return;
+  if(!$('password').value){setStatus('Enter the private test password.');return}
+  active=true;const run=++generation;$('start').disabled=true;$('stop').disabled=false;
+  try{
+    if(!window.LivekitClient)throw Error('LiveKit library did not load.');
+    context=new AudioContext();await context.resume();
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false});
+    if(run!==generation){stream.getTracks().forEach(t=>t.stop());return} mic=stream;
+    await context.audioWorklet.addModule('/mic-worklet.js');
+    if(run!==generation)return;
+    source=context.createMediaStreamSource(mic);node=new AudioWorkletNode(context,'nova-mic');
+    node.port.onmessage=({data})=>{
+      if(data==='end'){send({type:'end'});return;}
+      if(!active)return;
+      const bytes=new Uint8Array(data);let binary='';
+      for(const byte of bytes)binary+=String.fromCharCode(byte);
+      send({type:'audio',audio:btoa(binary)});
+    };
+    source.connect(node);node.connect(context.destination); // worklet outputs silence
+    socket=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/lab');
+    const ws=socket;
+    ws.onopen=()=>{if(run===generation){send({password:$('password').value});$('password').value=''}};
+    ws.onmessage=async({data})=>{
+      if(run!==generation)return;
+      const msg=JSON.parse(data);
+      if(msg.type==='room'){
+        try{
+          const {Room,RoomEvent,Track}=LivekitClient;
+          room=new Room();const current=room;
+          room.on(RoomEvent.TrackSubscribed,(track,pub,participant)=>{
+            if(run!==generation||participant.identity!=='avatar')return;
+            if(track.kind===Track.Kind.Video){track.attach($('video'));$('stage').classList.add('live')}
+            else if(track.kind===Track.Kind.Audio){const el=track.attach();document.body.appendChild(el);trackElements.push(el);el.play().catch(()=>setStatus('Tap End call and retry with audio enabled.'))}
+          });
+          await current.connect(msg.url,msg.token);
+          if(run!==generation){current.disconnect();return}
+          await current.startAudio().catch(()=>{});
+          send({type:'ready'});
+        }catch(e){cleanup('Video connection failed.')}
+      } else if(msg.type==='recording'){recording=true;node.port.postMessage('start');$('talk').textContent='Finish talking';$('talk').disabled=false;setStatus('Listening…');timer=setTimeout(finish,19000)}
+      else if(msg.type==='listen'){recording=false;$('talk').disabled=false;$('talk').textContent='Start talking';setStatus('Your turn.')}
+      else if(msg.type==='status'){setStatus(msg.message);$('talk').disabled=true}
+      else if(msg.type==='error'||msg.type==='ended')cleanup(msg.message);
+    };
+    ws.onerror=()=>{if(run===generation)cleanup('Test connection failed.')};
+    ws.onclose=()=>{if(run===generation)cleanup('Test connection closed.')};
+    setStatus('Connecting to Nova…');
+  }catch(e){if(run===generation)cleanup(e.message||'Microphone unavailable.')}
+};
+function finish(){if(!recording)return;recording=false;clearTimeout(timer);$('talk').disabled=true;$('talk').textContent='Start talking';node.port.postMessage('stop')}
+$('talk').onclick=()=>{if(recording)finish();else{$('talk').disabled=true;send({type:'begin'})}};
+$('stop').onclick=()=>cleanup();
+window.addEventListener('pagehide',()=>{send({type:'stop'});socket?.close();mic?.getTracks().forEach(t=>t.stop());room?.disconnect()});
+</script></html>
