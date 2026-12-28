@@ -6066,25 +6066,59 @@ document.querySelector('#nova-trial-voice-limit button[autofocus]').addEventList
     : campaign === 'instagram' || /(^|\.)instagram\.com$/.test(referrer) ? 'instagram'
     : campaign === 'google' || /(^|\.)google\.com$/.test(referrer) ? 'google'
     : campaign || (referrer && referrer !== location.hostname) ? 'other' : 'direct';
+  const events = [
+    'visit', 'preview_started', 'first_answer', 'membership_opened', 'email_verified',
+    'trial_checkout_opened', 'paid_checkout_opened', 'trial_started', 'paid_started'
+  ];
   const sent = new Set();
+  const inFlight = new Set();
+  const pending = new Set();
+  const sentKey = event => 'nova-funnel:' + event;
+  const pendingKey = event => 'nova-funnel:pending:' + event;
   window.trackNovaFunnel = (event) => {
-    if (sent.has(event)) return;
-    sent.add(event);
+    if (!events.includes(event) || sent.has(event) || inFlight.has(event)) return;
     let attributedSource = source;
     try {
-      const key = 'nova-funnel:' + event;
-      if (sessionStorage.getItem(key)) return;
+      if (sessionStorage.getItem(sentKey(event))) {
+        sent.add(event);
+        pending.delete(event);
+        sessionStorage.removeItem(pendingKey(event));
+        return;
+      }
       attributedSource = sessionStorage.getItem('nova-funnel:source') || source;
       sessionStorage.setItem('nova-funnel:source', attributedSource);
-      sessionStorage.setItem(key, '1');
+      sessionStorage.setItem(pendingKey(event), '1');
     } catch {}
+    pending.add(event);
+    inFlight.add(event);
     void fetch('/api/nova-funnel', {
       method: 'POST', credentials: 'omit', keepalive: true,
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({event, source: attributedSource})
-    }).catch(() => {});
+    }).then(response => {
+      if (!response.ok) return;
+      // Only acknowledge delivery on success; failures remain eligible for retry.
+      sent.add(event);
+      pending.delete(event);
+      try {
+        sessionStorage.setItem(sentKey(event), '1');
+        sessionStorage.removeItem(pendingKey(event));
+      } catch {}
+    }).catch(() => {}).finally(() => inFlight.delete(event));
   };
+  const retryPending = () => {
+    for (const event of events) {
+      try {
+        if (sessionStorage.getItem(pendingKey(event))) pending.add(event);
+      } catch {}
+      if (pending.has(event)) window.trackNovaFunnel(event);
+    }
+  };
+  // No persistent identifier or endless retries: retry only in the same browser
+  // session on reload, network reconnection, or a subsequent stage interaction.
+  window.addEventListener('online', retryPending);
   window.trackNovaFunnel('visit');
+  retryPending();
 })();
 </script>
 <script src="/guest-preview.js"></script>
