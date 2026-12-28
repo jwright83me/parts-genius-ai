@@ -65,6 +65,15 @@ from flask import send_file
 @app.get("/")
 def home():
     return send_file("index.html")
+
+@app.get("/parts-genius-showroom-v4.webp")
+def parts_genius_showroom_image():
+    return send_file("parts-genius-showroom-v4.webp", mimetype="image/webp")
+
+@app.get("/parts-genius-realistic-icons-v6.webp")
+def parts_genius_realistic_icons():
+    return send_file("parts-genius-realistic-icons-v6.webp", mimetype="image/webp")
+
 @app.get("/IMG_8594.jpeg")
 def nova_image():
     return send_file("IMG_8594.jpeg")
