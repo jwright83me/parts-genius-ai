@@ -17,10 +17,10 @@
     <p id="nova-guest-status" role="status"></p>
     <p id="nova-guest-answer" aria-live="polite"></p>
     <div id="nova-guest-offer" hidden>
-      <button class="primary" type="button" id="nova-guest-continue">Ask another question</button>
+      <button class="primary" type="button" id="nova-guest-continue">Start 3-Day Free Trial</button>
       <button type="button" id="nova-guest-replay" hidden>Play Nova’s answer</button>
-      <p class="small muted">Continue with a 3-day free trial.</p>
-      <p class="small muted">$9.99/month after trial. Card required. Cancel before the trial ends to avoid being charged.</p>
+      <p id="nova-guest-trial-terms" class="small muted"></p>
+      <p class="small muted">Continue asking Nova car questions, finding parts and using My Garage. Live voice has a trial usage limit.</p>
     </div>`;
 
   const home = document.getElementById('novaHome');
@@ -34,6 +34,9 @@
   const status = panel.querySelector('#nova-guest-status');
   const reply = panel.querySelector('#nova-guest-answer');
   const offer = panel.querySelector('#nova-guest-offer');
+  const trialTerms = panel.querySelector('#nova-guest-trial-terms');
+  const trialCTA = 'Start 3-Day Free Trial';
+  let cardFreeTrial;
   const replay = panel.querySelector('#nova-guest-replay');
   let answerAudio;
   let answerContext;
@@ -154,6 +157,11 @@
     form.hidden = prompt.hidden = !typing || Boolean(preview.completed);
     typeButton.hidden = typing || Boolean(preview.completed);
     offer.hidden = !preview.completed;
+    trialTerms.textContent = cardFreeTrial === true
+      ? 'No card required to start. After 3 days, continue for $9.99/month plus any applicable tax if you add a payment method. Without one, your trial ends automatically.'
+      : cardFreeTrial === false
+        ? 'A card is required. Then $9.99/month plus any applicable tax until you cancel. Cancel before the trial ends to avoid the first charge.'
+        : 'Review your trial and payment terms before starting.';
     replay.hidden = !preview.answer || (!answerAudio && !window.speechSynthesis);
     reply.textContent = preview.answer || (preview.completed ? 'You’ve already used your free question in this browser.' : '');
   };
@@ -162,7 +170,7 @@
     preview.completed = true;
     save();
     render();
-    buttonState('ready', 'Ask another question');
+    buttonState('ready', trialCTA);
     status.textContent = '';
   };
 
@@ -465,7 +473,7 @@
     replay.disabled = true;
     const finish = (played) => {
       if (currentTurn !== turn) return;
-      buttonState('ready', 'Ask another question');
+      buttonState('ready', trialCTA);
       replay.disabled = false;
       status.textContent = played ? '' : 'Tap Play Nova’s answer to try the audio again.';
     };
@@ -513,18 +521,19 @@
     playingAnswer?.stop();
     playingAnswer = undefined;
     replay.disabled = false;
-    if (preview.completed) buttonState('ready', 'Ask another question');
+    if (preview.completed) buttonState('ready', trialCTA);
     else buttonState('idle');
   };
   window.addEventListener('nova-membership-state', ({detail}) => {
     guest = window.novaGuestPreviewEnabled = !detail.signedIn;
+    cardFreeTrial = detail.cardFreeTrial;
     panel.hidden = !guest || home.hidden;
     heroTalk.onclick = guest ? open : memberTalk;
     if (guest) {
       if (detail.guestPreviewComplete && !preview.completed) markComplete();
       render();
       showVehicle();
-      if (preview.completed && !heroTalk.disabled) buttonState('ready', 'Ask another question');
+      if (preview.completed && !heroTalk.disabled) buttonState('ready', trialCTA);
       if (!triedWelcome && !preview.completed && !home.hidden &&
           !new URLSearchParams(location.search).has('membership')) {
         triedWelcome = true;

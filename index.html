@@ -5891,7 +5891,7 @@ document.querySelector('#nova-trial-voice-limit button[autofocus]').addEventList
       const terms = dialog.querySelector('#nova-membership-terms');
       terms.hidden = !!state.active || !!state.paymentPending || (state.signedIn && !state.trialEligible);
       terms.textContent = state.cardFreeTrial
-        ? 'Try Nova free for 3 days. No card required to start. Live voice has a trial usage limit.'
+        ? 'Try Nova free for 3 days. No card required to start. Continue for $9.99/month plus any applicable tax if you add a payment method; otherwise, your trial ends automatically. Live voice has a trial usage limit.'
         : 'Try Nova free for 3 days. Live voice has a trial usage limit. A card is required. Then $9.99 USD per month until you cancel. Cancel online before your trial ends to avoid the first charge.';
       dialog.querySelector('#nova-membership-trial-detail').hidden = !(state.cardFreeTrial && state.trialActive);
       login.hidden = !!state.signedIn;
@@ -5941,7 +5941,10 @@ document.querySelector('#nova-trial-voice-limit button[autofocus]').addEventList
 
     const open = () => {
       window.pauseNovaGuestPreview?.();
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+        window.trackNovaFunnel?.('membership_opened');
+      }
       run(async () => {
         render(await api('status'));
         if (state.active) message.textContent = 'Your Nova access is active.';
