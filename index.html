@@ -312,10 +312,12 @@ async function loadEngines(previousEngine = '') {
     if (selection === manualOption && engines.includes(manualEngine.value)) {
       engineOptions.value = manualEngine.value;
     }
-    engineStatus.textContent = engines.length ? '' : 'No catalog engine options found. You can enter yours manually.';
+    if (!engines.length && !engineOptions.value) engineOptions.value = manualOption;
+    engineStatus.textContent = engines.length ? '' : 'No catalog engine options found. Enter your engine if you know it, or leave it blank.';
   } catch {
     if (controller.signal.aborted) return;
-    engineStatus.textContent = 'Engine lookup is unavailable. You can enter yours manually.';
+    if (!engineOptions.value) engineOptions.value = manualOption;
+    engineStatus.textContent = 'Automatic engine lookup is temporarily unavailable. Enter your engine if you know it, or leave it blank.';
   }
   engineStatus.hidden = !engineStatus.textContent;
   syncEngine();

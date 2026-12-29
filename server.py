@@ -8,8 +8,8 @@ from collections import deque
 from functools import lru_cache
 from io import BytesIO
 from threading import Lock
-from time import monotonic
-from urllib.error import URLError
+from time import monotonic, sleep
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 from xml.etree import ElementTree
@@ -985,8 +985,17 @@ def fuel_economy_xml(path, **parameters):
     url = "https://www.fueleconomy.gov/ws/rest/vehicle/" + path
     if parameters:
         url += "?" + urlencode(parameters)
-    with urlopen(url, timeout=7) as response:
-        return ElementTree.fromstring(response.read(256_000))
+    # Retry a transient catalog gateway/service failure once. Do not retry
+    # client errors, timeouts, or rate limits, and do not invent engine data.
+    for attempt in range(2):
+        try:
+            with urlopen(url, timeout=7) as response:
+                return ElementTree.fromstring(response.read(256_000))
+        except HTTPError as error:
+            if attempt or error.code not in (502, 503, 504):
+                raise
+            error.close()
+            sleep(0.25)
 
 
 def fuel_economy_menu(menu, **parameters):
