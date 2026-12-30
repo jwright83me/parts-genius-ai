@@ -6057,11 +6057,32 @@ document.querySelector('#nova-trial-voice-limit button[autofocus]').addEventList
   const parameters = new URLSearchParams(location.search);
   const referrer = document.referrer ? new URL(document.referrer).hostname : '';
   const campaign = (parameters.get('utm_source') || '').toLowerCase();
-  const source = campaign === 'facebook' || parameters.has('fbclid') || /(^|\.)facebook\.com$/.test(referrer)
-    ? 'facebook'
-    : campaign === 'instagram' || /(^|\.)instagram\.com$/.test(referrer) ? 'instagram'
-    : campaign === 'google' || /(^|\.)google\.com$/.test(referrer) ? 'google'
+  // Only accept explicit, predefined marketing labels (never arbitrary UTM text).
+  const campaignSources = ['facebook', 'instagram', 'google', 'reco'];
+  const clipSources = ['facebook', 'instagram', 'reco'];
+  const clipCodes = ['tool-handoff', 'wrong-engine', 'used-car-check', 'code-trap'];
+  const source = campaignSources.includes(campaign) ? campaign
+    : parameters.has('fbclid') || /(^|\.)facebook\.com$/.test(referrer) ? 'facebook'
+    : /(^|\.)instagram\.com$/.test(referrer) ? 'instagram'
+    : /(^|\.)google\.com$/.test(referrer) ? 'google'
     : campaign || (referrer && referrer !== location.hostname) ? 'other' : 'direct';
+  const clip = parameters.get('utm_content') || '';
+  const firstTouch = {
+    source,
+    clip: campaign === source && clipSources.includes(source) && clipCodes.includes(clip) ? clip : ''
+  };
+  try {
+    const savedSource = sessionStorage.getItem('nova-funnel:source');
+    if (savedSource) {
+      // A session created before this change has no clip; don't attach a later one.
+      firstTouch.source = savedSource;
+      const savedClip = sessionStorage.getItem('nova-funnel:clip') || '';
+      firstTouch.clip = clipSources.includes(savedSource) && clipCodes.includes(savedClip) ? savedClip : '';
+    } else {
+      sessionStorage.setItem('nova-funnel:clip', firstTouch.clip);
+      sessionStorage.setItem('nova-funnel:source', firstTouch.source);
+    }
+  } catch {}
   const events = [
     'visit', 'preview_started', 'first_answer', 'membership_opened', 'email_verified',
     'trial_checkout_opened', 'paid_checkout_opened', 'trial_started', 'paid_started'
@@ -6073,7 +6094,6 @@ document.querySelector('#nova-trial-voice-limit button[autofocus]').addEventList
   const pendingKey = event => 'nova-funnel:pending:' + event;
   window.trackNovaFunnel = (event) => {
     if (!events.includes(event) || sent.has(event) || inFlight.has(event)) return;
-    let attributedSource = source;
     try {
       if (sessionStorage.getItem(sentKey(event))) {
         sent.add(event);
@@ -6081,8 +6101,6 @@ document.querySelector('#nova-trial-voice-limit button[autofocus]').addEventList
         sessionStorage.removeItem(pendingKey(event));
         return;
       }
-      attributedSource = sessionStorage.getItem('nova-funnel:source') || source;
-      sessionStorage.setItem('nova-funnel:source', attributedSource);
       sessionStorage.setItem(pendingKey(event), '1');
     } catch {}
     pending.add(event);
@@ -6090,7 +6108,7 @@ document.querySelector('#nova-trial-voice-limit button[autofocus]').addEventList
     void fetch('/api/nova-funnel', {
       method: 'POST', credentials: 'omit', keepalive: true,
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({event, source: attributedSource})
+      body: JSON.stringify({event, source: firstTouch.source, ...(firstTouch.clip ? {clip: firstTouch.clip} : {})})
     }).then(response => {
       if (!response.ok) return;
       // Only acknowledge delivery on success; failures remain eligible for retry.

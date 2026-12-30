@@ -1089,7 +1089,9 @@ NOVA_FUNNEL_EVENTS = {
     "visit", "preview_started", "first_answer", "membership_opened", "email_verified",
     "trial_checkout_opened", "paid_checkout_opened", "trial_started", "paid_started",
 }
-NOVA_FUNNEL_SOURCES = {"direct", "facebook", "instagram", "google", "other"}
+NOVA_FUNNEL_SOURCES = {"direct", "facebook", "instagram", "google", "other", "reco"}
+NOVA_FUNNEL_CLIP_SOURCES = {"facebook", "instagram", "reco"}
+NOVA_FUNNEL_CLIPS = {"tool-handoff", "wrong-engine", "used-car-check", "code-trap"}
 
 
 @app.post("/api/nova-funnel")
@@ -1108,7 +1110,11 @@ def nova_funnel():
     if (not isinstance(name, str) or name not in NOVA_FUNNEL_EVENTS
             or not isinstance(source, str) or source not in NOVA_FUNNEL_SOURCES):
         return "", 400
-    print(f"nova_funnel event={name} source={source}", flush=True)
+    clip = event.get("clip")
+    # Unknown clip labels are ignored, keeping legacy clients compatible and PII out of logs.
+    clip_label = (f" clip={clip}" if source in NOVA_FUNNEL_CLIP_SOURCES
+                  and isinstance(clip, str) and clip in NOVA_FUNNEL_CLIPS else "")
+    print(f"nova_funnel event={name} source={source}{clip_label}", flush=True)
     return "", 204
 
 
